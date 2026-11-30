@@ -6,7 +6,7 @@ HB3D is an open-source, MIT-licensed 3D rendering engine for Minecraft Java Edit
 
 HB3D separates visual presentation from gameplay logic. It provides model loading, skeletal animation, GPU skinning, a CPU fallback renderer, socket queries, animation events, server-driven visuals and world backgrounds. Iris compatibility code is included; shader-pack compatibility is not guaranteed.
 
-**Status:** experimental v0.1.0. No bundled character or environment assets.
+**Current version:** 1.0.0. Character and environment assets are supplied separately.
 
 ## Features and use cases
 
@@ -113,9 +113,9 @@ HB3D provides a boss visual synchronization protocol and an optional Paper world
 
 Complementary Unbound is the primary development shader pack. See the shader compatibility section and validation notes for the early rendering demonstration, initial asset-free smoke test and subsequent successful in-game GLB rendering test.
 
-### Is HB3D a finished production-ready engine?
+### What has been validated for 1.0.0?
 
-No. Version 0.1.0 is an experimental public preview. Fabric and Paper builds and two transform tests passed; in-game GLB rendering has also been verified. Dedicated-server and Paper runtime validation remain outstanding. No performance benchmark is claimed.
+Fabric builds, automated tests, and in-game GLB rendering with Iris and Complementary Unbound have been verified. The local rendering benchmark covers up to 256 animated model instances. Dedicated-server and Paper runtime validation remain outstanding.
 
 ## Documentation
 
@@ -123,6 +123,7 @@ No. Version 0.1.0 is an experimental public preview. Fabric and Paper builds and
 - [Boss protocol](docs/server-boss-protocol.md)
 - [World background protocol](docs/multiverse-background-protocol.md)
 - [Release validation and known test limitations](docs/RELEASE_VALIDATION.md)
+- [Titania benchmark conditions and results (Korean)](docs/TITANIA_BENCHMARK.ko.md)
 - [한국어 README](README.ko.md)
 
 ## AI-assisted development

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
 - Store decoded GLB vertex attributes, indices, and animation samples in primitive arrays. Read the BIN chunk through a shared buffer view.
 - Reuse bone matrices across primitives with the same skin and pose, and skip repeated uploads of the same bone matrix list within a GPU pass.
@@ -11,7 +11,7 @@
 
 In a local 1280 × 720 stress test on an RTX 4060 with Iris and Complementary Unbound High, average FPS rose from 97 to 142 at 32 animated models and from 47 to 80 at 64 models, compared with `a282188`. Each stage was sampled for about seven seconds in a flat world. The runs used slightly different player start positions and measured client rendering.
 
-## 0.1.0 — initial public preview (unreleased)
+## 0.1.0 — initial public preview
 
 - GLB visual runtime, skeletal animation and GPU skinning with CPU fallback.
 - Visual API, animation events, socket queries and server-driven visuals.
