@@ -68,8 +68,8 @@ public final class StaticMeshBuilder {
                     ? poseOverrides.get(primitive.nodeName())
                     : asset.nodeTransform(primitive.nodeName()).orElse(NodeTransform.identity(primitive.nodeName()));
 
-            if (!primitive.indices().isEmpty()) {
-                for (int i = 0; i + 2 < primitive.indices().size(); i += 3) {
+            if (primitive.indices().length != 0) {
+                for (int i = 0; i + 2 < primitive.indices().length; i += 3) {
                     addTriangle(
                             triangles,
                             asset,
@@ -82,9 +82,9 @@ public final class StaticMeshBuilder {
                             experimentalSkinning,
                             experimentalPrimitiveIndex,
                             recenter,
-                            primitive.indices().get(i),
-                            primitive.indices().get(i + 1),
-                            primitive.indices().get(i + 2)
+                            primitive.indices()[i],
+                            primitive.indices()[i + 1],
+                            primitive.indices()[i + 2]
                     );
                 }
             } else {
@@ -194,9 +194,9 @@ public final class StaticMeshBuilder {
         boolean useExperimentalSkinning = experimentalSkinning
                 && shouldUseExperimentalSkinning(asset, primitive, worldMatrices, experimentalEligibility, experimentalPrimitiveIndex);
 
-        List<Float> positions = new ArrayList<>(primitive.vertexCount() * 3);
-        List<Float> normals = new ArrayList<>(primitive.vertexCount() * 3);
-        boolean hasCompleteNormals = primitive.normals().size() >= primitive.vertexCount() * 3;
+        float[] positions = new float[primitive.vertexCount() * 3];
+        float[] normals = new float[primitive.vertexCount() * 3];
+        boolean hasCompleteNormals = primitive.normals().length >= primitive.vertexCount() * 3;
         for (int vertexIndex = 0; vertexIndex < primitive.vertexCount(); vertexIndex++) {
             float[] position = resolveVertex(
                     asset,
@@ -211,14 +211,9 @@ public final class StaticMeshBuilder {
                     vertexIndex,
                     recenter
             );
-            if (position == null) {
-                positions.add(0.0F);
-                positions.add(0.0F);
-                positions.add(0.0F);
-            } else {
-                positions.add(position[0]);
-                positions.add(position[1]);
-                positions.add(position[2]);
+            int base = vertexIndex * 3;
+            if (position != null) {
+                System.arraycopy(position, 0, positions, base, 3);
             }
 
             if (hasCompleteNormals) {
@@ -236,9 +231,7 @@ public final class StaticMeshBuilder {
                 if (normal == null) {
                     hasCompleteNormals = false;
                 } else {
-                    normals.add(normal[0]);
-                    normals.add(normal[1]);
-                    normals.add(normal[2]);
+                    System.arraycopy(normal, 0, normals, base, 3);
                 }
             }
         }
@@ -251,8 +244,8 @@ public final class StaticMeshBuilder {
                 primitive.name(),
                 primitive.nodeName(),
                 primitive.mode(),
-                List.copyOf(positions),
-                List.copyOf(normals),
+                positions,
+                normals,
                 primitive.texCoords(),
                 primitive.indices()
         );
@@ -262,13 +255,13 @@ public final class StaticMeshBuilder {
             String primitiveName,
             String nodeName,
             int mode,
-            List<Float> positions,
-            List<Float> normals,
-            List<Float> texCoords,
-            List<Integer> indices
+            float[] positions,
+            float[] normals,
+            float[] texCoords,
+            int[] indices
     ) {
         public int vertexCount() {
-            return positions.size() / 3;
+            return positions.length / 3;
         }
     }
 
@@ -278,7 +271,7 @@ public final class StaticMeshBuilder {
             int experimentalPrimitiveIndex
     ) {
         List<MeshPrimitiveData> skinnedPrimitives = asset.meshPrimitives().stream()
-                .filter(entry -> entry.skinIndex() >= 0 && !entry.joints().isEmpty() && !entry.weights().isEmpty())
+                .filter(entry -> entry.skinIndex() >= 0 && entry.joints().length != 0 && entry.weights().length != 0)
                 .toList();
         if (skinnedPrimitives.isEmpty()) {
             return null;
@@ -304,7 +297,7 @@ public final class StaticMeshBuilder {
 
         NodeTransform nodeTransform = skinningContext.resolveNodeTransform(primitive.nodeName());
         Matrix4f meshWorld = skinningContext.resolveWorldMatrix(primitive.nodeName());
-        int vertices = Math.min(primitive.vertexCount(), primitive.positions().size() / 3);
+        int vertices = Math.min(primitive.vertexCount(), primitive.positions().length / 3);
         float maxDelta = -1.0F;
         float maxBlendedDelta = -1.0F;
         float totalDelta = 0.0F;
@@ -333,12 +326,12 @@ public final class StaticMeshBuilder {
         SkinningDriftReport blendedReport = null;
         for (int vertexIndex = 0; vertexIndex < vertices; vertexIndex++) {
             int baseIndex = vertexIndex * 3;
-            if (baseIndex + 2 >= primitive.positions().size()) {
+            if (baseIndex + 2 >= primitive.positions().length) {
                 break;
             }
-            float localX = primitive.positions().get(baseIndex);
-            float localY = primitive.positions().get(baseIndex + 1);
-            float localZ = primitive.positions().get(baseIndex + 2);
+            float localX = primitive.positions()[baseIndex];
+            float localY = primitive.positions()[baseIndex + 1];
+            float localZ = primitive.positions()[baseIndex + 2];
             float[] staticPosition = transformPosition(localX, localY, localZ, nodeTransform);
             Vector3f parentStatic = new Vector3f(localX, localY, localZ);
             String parentName = asset.nodeHierarchy(primitive.nodeName())
@@ -781,13 +774,13 @@ public final class StaticMeshBuilder {
             ModelSpaceRecenter recenter
     ) {
         int baseIndex = vertexIndex * 3;
-        if (baseIndex + 2 >= primitive.positions().size()) {
+        if (baseIndex + 2 >= primitive.positions().length) {
             return null;
         }
 
-        float localX = primitive.positions().get(baseIndex);
-        float localY = primitive.positions().get(baseIndex + 1);
-        float localZ = primitive.positions().get(baseIndex + 2);
+        float localX = primitive.positions()[baseIndex];
+        float localY = primitive.positions()[baseIndex + 1];
+        float localZ = primitive.positions()[baseIndex + 2];
         boolean skinnedPrimitive = isSkinnedPrimitive(primitive);
         boolean useExperimentalSkinning = experimentalSkinning && shouldUseExperimentalSkinning(asset, primitive, worldMatrices, experimentalEligibility, experimentalPrimitiveIndex);
         float[] transformed;
@@ -819,7 +812,7 @@ public final class StaticMeshBuilder {
             float[] b,
             float[] c
     ) {
-        if (primitive.normals().isEmpty()) {
+        if (primitive.normals().length == 0) {
             return computeFaceNormal(a, b, c);
         }
 
@@ -855,12 +848,12 @@ public final class StaticMeshBuilder {
             boolean stripExplicitRoot
     ) {
         int baseIndex = vertexIndex * 3;
-        if (baseIndex + 2 >= primitive.normals().size()) {
+        if (baseIndex + 2 >= primitive.normals().length) {
             return null;
         }
-        float nx = primitive.normals().get(baseIndex);
-        float ny = primitive.normals().get(baseIndex + 1);
-        float nz = primitive.normals().get(baseIndex + 2);
+        float nx = primitive.normals()[baseIndex];
+        float ny = primitive.normals()[baseIndex + 1];
+        float nz = primitive.normals()[baseIndex + 2];
         float[] transformed = experimentalSkinning
                 ? skinNormalWorldMeshComp(asset, primitive, poseOverrides, worldMatrices, skinMatricesCache, nx, ny, nz, vertexIndex, stripExplicitRoot)
                 : transformDirection(nx, ny, nz, nodeTransform);
@@ -876,7 +869,7 @@ public final class StaticMeshBuilder {
 
 
     private boolean isSkinnedPrimitive(MeshPrimitiveData primitive) {
-        return primitive.skinIndex() >= 0 && !primitive.joints().isEmpty() && !primitive.weights().isEmpty();
+        return primitive.skinIndex() >= 0 && primitive.joints().length != 0 && primitive.weights().length != 0;
     }
 
     private float[] transformPosition(float x, float y, float z, NodeTransform transform) {
@@ -925,12 +918,12 @@ public final class StaticMeshBuilder {
         return new float[] {rotatedX, rotatedY, rotatedZ};
     }
 
-    static List<Float> generateSmoothNormals(List<Float> positions, List<Integer> indices) {
-        int vertexCount = positions.size() / 3;
+    static float[] generateSmoothNormals(float[] positions, int[] indices) {
+        int vertexCount = positions.length / 3;
         float[] accumulated = new float[vertexCount * 3];
-        if (!indices.isEmpty()) {
-            for (int i = 0; i + 2 < indices.size(); i += 3) {
-                accumulateFaceNormal(positions, accumulated, indices.get(i), indices.get(i + 1), indices.get(i + 2));
+        if (indices.length != 0) {
+            for (int i = 0; i + 2 < indices.length; i += 3) {
+                accumulateFaceNormal(positions, accumulated, indices[i], indices[i + 1], indices[i + 2]);
             }
         } else {
             for (int vertex = 0; vertex + 2 < vertexCount; vertex += 3) {
@@ -941,46 +934,44 @@ public final class StaticMeshBuilder {
         Map<PositionKey, float[]> weldedNormals = new HashMap<>();
         for (int vertex = 0; vertex < vertexCount; vertex++) {
             int base = vertex * 3;
-            PositionKey key = new PositionKey(positions.get(base), positions.get(base + 1), positions.get(base + 2));
+            PositionKey key = new PositionKey(positions[base], positions[base + 1], positions[base + 2]);
             float[] normal = weldedNormals.computeIfAbsent(key, ignored -> new float[3]);
             normal[0] += accumulated[base];
             normal[1] += accumulated[base + 1];
             normal[2] += accumulated[base + 2];
         }
 
-        List<Float> result = new ArrayList<>(vertexCount * 3);
+        float[] result = new float[vertexCount * 3];
         for (int vertex = 0; vertex < vertexCount; vertex++) {
             int base = vertex * 3;
-            PositionKey key = new PositionKey(positions.get(base), positions.get(base + 1), positions.get(base + 2));
+            PositionKey key = new PositionKey(positions[base], positions[base + 1], positions[base + 2]);
             float[] normal = weldedNormals.get(key);
             float length = (float) Math.sqrt((normal[0] * normal[0]) + (normal[1] * normal[1]) + (normal[2] * normal[2]));
             if (length < 0.000001F) {
-                result.add(0.0F);
-                result.add(1.0F);
-                result.add(0.0F);
+                result[base + 1] = 1.0F;
             } else {
-                result.add(normal[0] / length);
-                result.add(normal[1] / length);
-                result.add(normal[2] / length);
+                result[base] = normal[0] / length;
+                result[base + 1] = normal[1] / length;
+                result[base + 2] = normal[2] / length;
             }
         }
         return result;
     }
 
-    private static void accumulateFaceNormal(List<Float> positions, float[] accumulated, int a, int b, int c) {
-        int vertexCount = positions.size() / 3;
+    private static void accumulateFaceNormal(float[] positions, float[] accumulated, int a, int b, int c) {
+        int vertexCount = positions.length / 3;
         if (a < 0 || b < 0 || c < 0 || a >= vertexCount || b >= vertexCount || c >= vertexCount) {
             return;
         }
         int ai = a * 3;
         int bi = b * 3;
         int ci = c * 3;
-        float abx = positions.get(bi) - positions.get(ai);
-        float aby = positions.get(bi + 1) - positions.get(ai + 1);
-        float abz = positions.get(bi + 2) - positions.get(ai + 2);
-        float acx = positions.get(ci) - positions.get(ai);
-        float acy = positions.get(ci + 1) - positions.get(ai + 1);
-        float acz = positions.get(ci + 2) - positions.get(ai + 2);
+        float abx = positions[bi] - positions[ai];
+        float aby = positions[bi + 1] - positions[ai + 1];
+        float abz = positions[bi + 2] - positions[ai + 2];
+        float acx = positions[ci] - positions[ai];
+        float acy = positions[ci + 1] - positions[ai + 1];
+        float acz = positions[ci + 2] - positions[ai + 2];
         float nx = (aby * acz) - (abz * acy);
         float ny = (abz * acx) - (abx * acz);
         float nz = (abx * acy) - (aby * acx);
@@ -1076,12 +1067,12 @@ public final class StaticMeshBuilder {
             boolean stripExplicitRoot
     ) {
         NodeTransform fallbackTransform = resolveNodeTransform(asset, primitive.nodeName(), poseOverrides);
-        if (primitive.skinIndex() < 0 || primitive.joints().isEmpty() || primitive.weights().isEmpty()) {
+        if (primitive.skinIndex() < 0 || primitive.joints().length == 0 || primitive.weights().length == 0) {
             return transformPosition(localX, localY, localZ, fallbackTransform);
         }
 
         int skinBase = vertexIndex * 4;
-        if (skinBase + 3 >= primitive.joints().size() || skinBase + 3 >= primitive.weights().size()) {
+        if (skinBase + 3 >= primitive.joints().length || skinBase + 3 >= primitive.weights().length) {
             return transformPosition(localX, localY, localZ, fallbackTransform);
         }
 
@@ -1141,7 +1132,7 @@ public final class StaticMeshBuilder {
             return List.of();
         }
         int base = vertexIndex * 4;
-        if (base + 3 >= primitive.joints().size() || base + 3 >= primitive.weights().size()) {
+        if (base + 3 >= primitive.joints().length || base + 3 >= primitive.weights().length) {
             return List.of();
         }
         NodeTransform primitiveNodeLocal = resolveNodeTransform(asset, primitive.nodeName(), poseOverrides);
@@ -1152,8 +1143,8 @@ public final class StaticMeshBuilder {
         List<Matrix4f> skinMatrices = resolveExperimentalSkinMatrices(asset, primitive, poseOverrides, worldMatrices, skinMatricesCache, false);
         List<SkinningContribution> contributions = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            int jointIndex = primitive.joints().get(base + i);
-            float weight = primitive.weights().get(base + i);
+            int jointIndex = primitive.joints()[base + i];
+            float weight = primitive.weights()[base + i];
             if (jointIndex < 0 || jointIndex >= skinDefinition.jointNodeNames().size()) {
                 continue;
             }
@@ -1387,12 +1378,12 @@ public final class StaticMeshBuilder {
             int vertexIndex,
             boolean stripExplicitRoot
     ) {
-        if (primitive.skinIndex() < 0 || primitive.joints().isEmpty() || primitive.weights().isEmpty()) {
+        if (primitive.skinIndex() < 0 || primitive.joints().length == 0 || primitive.weights().length == 0) {
             return transformDirection(nx, ny, nz, resolveNodeTransform(asset, primitive.nodeName(), poseOverrides));
         }
 
         int skinBase = vertexIndex * 4;
-        if (skinBase + 3 >= primitive.joints().size() || skinBase + 3 >= primitive.weights().size()) {
+        if (skinBase + 3 >= primitive.joints().length || skinBase + 3 >= primitive.weights().length) {
             return transformDirection(nx, ny, nz, resolveNodeTransform(asset, primitive.nodeName(), poseOverrides));
         }
 
@@ -1404,8 +1395,8 @@ public final class StaticMeshBuilder {
         Vector3f blended = new Vector3f();
         float totalWeight = 0.0F;
         for (int i = 0; i < 4; i++) {
-            int jointIndex = primitive.joints().get(skinBase + i);
-            float weight = primitive.weights().get(skinBase + i);
+            int jointIndex = primitive.joints()[skinBase + i];
+            float weight = primitive.weights()[skinBase + i];
             if (weight <= 0.000001F || jointIndex < 0 || jointIndex >= skinMatrices.size()) {
                 continue;
             }

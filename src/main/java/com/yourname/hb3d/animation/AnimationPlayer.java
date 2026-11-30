@@ -3,6 +3,7 @@ package com.yourname.hb3d.animation;
 import java.util.Optional;
 
 public final class AnimationPlayer {
+    private final KeyframeCursor keyframeCursor = new KeyframeCursor();
     private String activeClip;
     private String previousClip;
     private float clipTimeSeconds;
@@ -17,6 +18,7 @@ public final class AnimationPlayer {
 
         previousClip = activeClip;
         activeClip = clipName;
+        keyframeCursor.reset();
         clipTimeSeconds = 0.0F;
         blendTicksRemaining = Math.max(0, transitionTicks);
         this.loop = loop;
@@ -32,6 +34,10 @@ public final class AnimationPlayer {
         if (blendTicksRemaining > 0) {
             blendTicksRemaining--;
         }
+    }
+
+    public KeyframeCursor keyframeCursor() {
+        return keyframeCursor;
     }
 
     public Optional<String> getActiveClip() {

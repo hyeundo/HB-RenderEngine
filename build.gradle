@@ -45,6 +45,13 @@ test {
     useJUnitPlatform()
 }
 
+def previewResources = providers.gradleProperty("previewResources")
+if (previewResources.isPresent()) {
+    tasks.named("runClient", JavaExec) {
+        systemProperty("hb3d.debugPreviewResources", file(previewResources.get()).absolutePath)
+    }
+}
+
 processResources {
     inputs.property "version", project.version
 

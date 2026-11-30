@@ -37,6 +37,7 @@ public final class ModelDefinitionLoader {
                 throw new IllegalStateException("Failed to read builtin model definition: " + builtinId, exception);
             }
         }
+        loadPreviewDefinitions(registry);
     }
 
     public void reload(ResourceManager resourceManager, ModelRegistry registry) {
@@ -55,6 +56,25 @@ public final class ModelDefinitionLoader {
         if (loadedCount[0] == 0) {
             Hb3dMod.LOGGER.warn("No HB_Renderengine model definitions were found during reload; restoring builtin definitions");
             loadBuiltinDefinitions(registry);
+        } else {
+            loadPreviewDefinitions(registry);
+        }
+    }
+
+    private void loadPreviewDefinitions(ModelRegistry registry) {
+        Path directory = DebugPreviewResources.directory();
+        if (directory == null) return;
+        Path definitions = directory.resolve("data/hb3d/hb3d_models");
+        if (!Files.isDirectory(definitions)) return;
+        try (var files = Files.list(definitions)) {
+            for (Path path : files.filter(file -> file.getFileName().toString().endsWith(".json")).sorted().toList()) {
+                Identifier id = Identifier.of(Hb3dMod.MOD_ID, "hb3d_models/" + path.getFileName());
+                try (BufferedReader reader = Files.newBufferedReader(path)) {
+                    registry.register(parseDefinition(id, reader));
+                }
+            }
+        } catch (IOException exception) {
+            throw new IllegalStateException("Failed to read development preview definitions", exception);
         }
     }
 

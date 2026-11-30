@@ -40,10 +40,8 @@ public final class Hb3dRuntimeWorldRenderer {
                     .rotateY((float) Math.toRadians(-transform.yaw()))
                     .rotateX(GLTF_UPRIGHT_ROTATION_X + (float) Math.toRadians(transform.pitch()))
                     .scale(scale);
-            int packedLight = Hb3dLightSampler.sample(
-                    client.world, asset, transform.x(), transform.y(), transform.z(), scale);
-
-            if (!gpuRenderer.render(asset, instance, modelView, projection, alpha, packedLight)) {
+            if (!gpuRenderer.render(asset, instance, modelView, projection, alpha,
+                    () -> Hb3dLightSampler.sample(client.world, asset, transform.x(), transform.y(), transform.z(), scale))) {
                 cpuFallbackRenderer.render(asset, instance, modelView, projection);
                 if (!gpuFailureLogged) {
                     gpuFailureLogged = true;

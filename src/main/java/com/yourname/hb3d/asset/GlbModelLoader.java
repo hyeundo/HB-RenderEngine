@@ -5,9 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.yourname.hb3d.Hb3dMod;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +31,8 @@ public final class GlbModelLoader {
     private static final int COMPONENT_TYPE_UNSIGNED_BYTE = 5121;
     private static final int COMPONENT_TYPE_UNSIGNED_SHORT = 5123;
     private static final int COMPONENT_TYPE_UNSIGNED_INT = 5125;
+    private static final float[] EMPTY_FLOATS = new float[0];
+    private static final int[] EMPTY_INTS = new int[0];
 
     public RuntimeModelAsset load(ModelDefinition definition) {
         try (InputStream stream = openResource(definition.glbId())) {
@@ -40,33 +41,36 @@ public final class GlbModelLoader {
                 return loadPlaceholder(definition);
             }
 
-            byte[] bytes = readAllBytes(stream);
-            GlbContents contents = readContents(definition.glbId(), bytes);
-            ParsedAnimationData animationData = parseAnimationData(contents.json(), contents.binChunk());
-
-            return new RuntimeModelAsset(
-                    definition.modelId(),
-                    definition.glbId(),
-                    animationData.clipNames(),
-                    animationData.clipDurationsSeconds(),
-                    animationData.nodeNames(),
-                    animationData.nodeTransforms(),
-                    animationData.nodeHierarchies(),
-                    animationData.skins(),
-                    animationData.clipChannels(),
-                    animationData.clipSamplers(),
-                    animationData.meshPrimitives(),
-                    animationData.materials(),
-                    animationData.textures(),
-                    animationData.images(),
-                    animationData.samplers(),
-                    animationData.meshSummary(),
-                    contents.json()
-            );
+            return decode(definition, stream.readAllBytes());
         } catch (Exception exception) {
             Hb3dMod.LOGGER.warn("Failed to parse GLB {} for model {}, using placeholder metadata", definition.glbId(), definition.modelId(), exception);
             return loadPlaceholder(definition);
         }
+    }
+
+    RuntimeModelAsset decode(ModelDefinition definition, byte[] bytes) {
+        GlbContents contents = readContents(definition.glbId(), bytes);
+        ParsedAnimationData animationData = parseAnimationData(contents.json(), contents.binChunk());
+
+        return new RuntimeModelAsset(
+                definition.modelId(),
+                definition.glbId(),
+                animationData.clipNames(),
+                animationData.clipDurationsSeconds(),
+                animationData.nodeNames(),
+                animationData.nodeTransforms(),
+                animationData.nodeHierarchies(),
+                animationData.skins(),
+                animationData.clipChannels(),
+                animationData.clipSamplers(),
+                animationData.meshPrimitives(),
+                animationData.materials(),
+                animationData.textures(),
+                animationData.images(),
+                animationData.samplers(),
+                animationData.meshSummary(),
+                contents.json()
+        );
     }
 
     public RuntimeModelAsset loadPlaceholder(ModelDefinition definition) {
@@ -115,19 +119,11 @@ public final class GlbModelLoader {
         );
     }
 
-    private InputStream openResource(Identifier id) {
+    private InputStream openResource(Identifier id) throws IOException {
         String path = "assets/" + id.getNamespace() + "/" + id.getPath();
+        InputStream preview = DebugPreviewResources.open(path);
+        if (preview != null) return preview;
         return GlbModelLoader.class.getClassLoader().getResourceAsStream(path);
-    }
-
-    private byte[] readAllBytes(InputStream stream) throws IOException {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int read;
-        while ((read = stream.read(buffer)) >= 0) {
-            output.write(buffer, 0, read);
-        }
-        return output.toByteArray();
     }
 
     private GlbContents readContents(Identifier sourceId, byte[] bytes) {
@@ -151,7 +147,7 @@ public final class GlbModelLoader {
         }
 
         String json = null;
-        byte[] binChunk = null;
+        ByteBuffer binChunk = null;
         while (buffer.remaining() >= 8) {
             int chunkLength = buffer.getInt();
             int chunkType = buffer.getInt();
@@ -159,13 +155,13 @@ public final class GlbModelLoader {
                 throw new IllegalStateException("Invalid GLB chunk length in " + sourceId);
             }
 
-            byte[] chunkBytes = new byte[chunkLength];
-            buffer.get(chunkBytes);
+            ByteBuffer chunk = buffer.slice(buffer.position(), chunkLength);
             if (chunkType == JSON_CHUNK_TYPE) {
-                json = new String(chunkBytes, StandardCharsets.UTF_8).trim();
+                json = StandardCharsets.UTF_8.decode(chunk).toString().trim();
             } else if (chunkType == BIN_CHUNK_TYPE) {
-                binChunk = chunkBytes;
+                binChunk = chunk.order(ByteOrder.LITTLE_ENDIAN);
             }
+            buffer.position(buffer.position() + chunkLength);
         }
 
         if (json == null) {
@@ -175,7 +171,7 @@ public final class GlbModelLoader {
         return new GlbContents(json, binChunk);
     }
 
-    private ParsedAnimationData parseAnimationData(String json, byte[] binChunk) {
+    private ParsedAnimationData parseAnimationData(String json, ByteBuffer binChunk) {
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
         JsonArray nodes = root.has("nodes") ? root.getAsJsonArray("nodes") : new JsonArray();
         JsonArray animations = root.has("animations") ? root.getAsJsonArray("animations") : new JsonArray();
@@ -241,7 +237,7 @@ public final class GlbModelLoader {
 
     private List<MeshPrimitiveData> readMeshPrimitives(
             JsonObject root,
-            byte[] binChunk,
+            ByteBuffer binChunk,
             Map<Integer, List<MeshNodeBinding>> meshBindings
     ) {
         if (binChunk == null || !root.has("meshes")) {
@@ -273,28 +269,28 @@ public final class GlbModelLoader {
                 }
 
                 int accessorIndex = attributes.get("POSITION").getAsInt();
-                List<Float> positions = readFloatAccessor(root, accessorIndex, binChunk);
-                List<Float> texCoords = attributes.has("TEXCOORD_0")
+                float[] positions = readFloatAccessor(root, accessorIndex, binChunk);
+                float[] texCoords = attributes.has("TEXCOORD_0")
                         ? readFloatAccessor(root, attributes.get("TEXCOORD_0").getAsInt(), binChunk)
-                        : List.of();
-                List<Float> normals = attributes.has("NORMAL")
+                        : EMPTY_FLOATS;
+                float[] normals = attributes.has("NORMAL")
                         ? readFloatAccessor(root, attributes.get("NORMAL").getAsInt(), binChunk)
-                        : List.of();
-                List<Integer> joints = attributes.has("JOINTS_0")
+                        : EMPTY_FLOATS;
+                int[] joints = attributes.has("JOINTS_0")
                         ? readIntAccessor(root, attributes.get("JOINTS_0").getAsInt(), binChunk)
-                        : List.of();
-                List<Float> weights = attributes.has("WEIGHTS_0")
+                        : EMPTY_INTS;
+                float[] weights = attributes.has("WEIGHTS_0")
                         ? readFloatAccessor(root, attributes.get("WEIGHTS_0").getAsInt(), binChunk)
-                        : List.of();
+                        : EMPTY_FLOATS;
                 int vertexCount = readAccessorCount(root, accessorIndex);
-                List<Integer> indices = primitive.has("indices")
+                int[] indices = primitive.has("indices")
                         ? readIndexAccessor(root, primitive.get("indices").getAsInt(), binChunk)
-                        : List.of();
+                        : EMPTY_INTS;
                 int materialIndex = primitive.has("material")
                         ? primitive.get("material").getAsInt()
                         : -1;
                 int mode = primitive.has("mode") ? primitive.get("mode").getAsInt() : 4;
-                if (!positions.isEmpty() && vertexCount > 0) {
+                if (positions.length != 0 && vertexCount > 0) {
                     MeshBounds bounds = computeBounds(positions);
                     for (int bindingIndex = 0; bindingIndex < bindings.size(); bindingIndex++) {
                         MeshNodeBinding binding = bindings.get(bindingIndex);
@@ -374,7 +370,7 @@ public final class GlbModelLoader {
         return List.copyOf(result);
     }
 
-    private List<ImageData> readImages(JsonObject root, byte[] binChunk) {
+    private List<ImageData> readImages(JsonObject root, ByteBuffer binChunk) {
         if (!root.has("images")) {
             return List.of();
         }
@@ -392,7 +388,7 @@ public final class GlbModelLoader {
         return List.copyOf(result);
     }
 
-    private byte[] readBufferViewBytes(JsonObject root, int bufferViewIndex, byte[] binChunk) {
+    private byte[] readBufferViewBytes(JsonObject root, int bufferViewIndex, ByteBuffer binChunk) {
         if (binChunk == null || !root.has("bufferViews")) {
             return null;
         }
@@ -404,12 +400,12 @@ public final class GlbModelLoader {
         JsonObject bufferView = bufferViews.get(bufferViewIndex).getAsJsonObject();
         int byteOffset = bufferView.has("byteOffset") ? bufferView.get("byteOffset").getAsInt() : 0;
         int byteLength = bufferView.has("byteLength") ? bufferView.get("byteLength").getAsInt() : 0;
-        if (byteLength <= 0 || byteOffset < 0 || byteOffset + byteLength > binChunk.length) {
+        if (byteLength <= 0 || byteOffset < 0 || byteOffset + byteLength > binChunk.limit()) {
             return null;
         }
 
         byte[] slice = new byte[byteLength];
-        System.arraycopy(binChunk, byteOffset, slice, 0, byteLength);
+        binChunk.get(byteOffset, slice);
         return slice;
     }
 
@@ -450,7 +446,7 @@ public final class GlbModelLoader {
         return Map.copyOf(immutable);
     }
 
-    private Map<Integer, SkinDefinition> readSkins(JsonObject root, List<String> nodeNames, byte[] binChunk) {
+    private Map<Integer, SkinDefinition> readSkins(JsonObject root, List<String> nodeNames, ByteBuffer binChunk) {
         if (!root.has("skins")) {
             return Map.of();
         }
@@ -483,7 +479,7 @@ public final class GlbModelLoader {
         return Map.copyOf(results);
     }
 
-    private MeshBounds computeBounds(List<Float> positions) {
+    private MeshBounds computeBounds(float[] positions) {
         float minX = Float.POSITIVE_INFINITY;
         float minY = Float.POSITIVE_INFINITY;
         float minZ = Float.POSITIVE_INFINITY;
@@ -491,10 +487,10 @@ public final class GlbModelLoader {
         float maxY = Float.NEGATIVE_INFINITY;
         float maxZ = Float.NEGATIVE_INFINITY;
 
-        for (int i = 0; i + 2 < positions.size(); i += 3) {
-            float x = positions.get(i);
-            float y = positions.get(i + 1);
-            float z = positions.get(i + 2);
+        for (int i = 0; i + 2 < positions.length; i += 3) {
+            float x = positions[i];
+            float y = positions[i + 1];
+            float z = positions[i + 2];
             minX = Math.min(minX, x);
             minY = Math.min(minY, y);
             minZ = Math.min(minZ, z);
@@ -638,7 +634,7 @@ public final class GlbModelLoader {
         return values;
     }
 
-    private OptionalDouble resolveAnimationDurationSeconds(JsonObject root, JsonObject animation, byte[] binChunk) {
+    private OptionalDouble resolveAnimationDurationSeconds(JsonObject root, JsonObject animation, ByteBuffer binChunk) {
         if (!animation.has("samplers")) {
             return OptionalDouble.empty();
         }
@@ -694,7 +690,7 @@ public final class GlbModelLoader {
         return List.copyOf(results);
     }
 
-    private List<AnimationSamplerData> readAnimationSamplers(JsonObject root, JsonObject animation, List<String> nodeNames, byte[] binChunk) {
+    private List<AnimationSamplerData> readAnimationSamplers(JsonObject root, JsonObject animation, List<String> nodeNames, ByteBuffer binChunk) {
         if (binChunk == null || !animation.has("channels") || !animation.has("samplers")) {
             return List.of();
         }
@@ -723,11 +719,11 @@ public final class GlbModelLoader {
 
             int inputAccessor = sampler.get("input").getAsInt();
             int outputAccessor = sampler.get("output").getAsInt();
-            List<Float> keyTimes = readFloatAccessor(root, inputAccessor, binChunk);
-            List<Float> values = readFloatAccessor(root, outputAccessor, binChunk);
+            float[] keyTimes = readFloatAccessor(root, inputAccessor, binChunk);
+            float[] values = readFloatAccessor(root, outputAccessor, binChunk);
             int componentWidth = readAccessorComponentWidth(root, outputAccessor);
 
-            if (!keyTimes.isEmpty() && !values.isEmpty()) {
+            if (keyTimes.length != 0 && values.length != 0) {
                 results.add(new AnimationSamplerData(
                         targetNode,
                         targetPath,
@@ -751,16 +747,16 @@ public final class GlbModelLoader {
         return accessor.has("count") ? accessor.get("count").getAsInt() : 0;
     }
 
-    private List<Float> readFloatAccessor(JsonObject root, int accessorIndex, byte[] binChunk) {
+    private float[] readFloatAccessor(JsonObject root, int accessorIndex, ByteBuffer binChunk) {
         JsonArray accessors = root.has("accessors") ? root.getAsJsonArray("accessors") : null;
         JsonArray bufferViews = root.has("bufferViews") ? root.getAsJsonArray("bufferViews") : null;
         if (accessors == null || bufferViews == null || accessorIndex < 0 || accessorIndex >= accessors.size()) {
-            return List.of();
+            return EMPTY_FLOATS;
         }
 
         JsonObject accessor = accessors.get(accessorIndex).getAsJsonObject();
         if (!accessor.has("bufferView")) {
-            return List.of();
+            return EMPTY_FLOATS;
         }
 
         int componentType = accessor.has("componentType") ? accessor.get("componentType").getAsInt() : -1;
@@ -771,13 +767,13 @@ public final class GlbModelLoader {
             default -> 0;
         };
         if (bytesPerComponent == 0) {
-            return List.of();
+            return EMPTY_FLOATS;
         }
         boolean normalized = accessor.has("normalized") && accessor.get("normalized").getAsBoolean();
 
         int bufferViewIndex = accessor.get("bufferView").getAsInt();
         if (bufferViewIndex < 0 || bufferViewIndex >= bufferViews.size()) {
-            return List.of();
+            return EMPTY_FLOATS;
         }
 
         JsonObject bufferView = bufferViews.get(bufferViewIndex).getAsJsonObject();
@@ -788,83 +784,80 @@ public final class GlbModelLoader {
         int byteStride = bufferView.has("byteStride") ? bufferView.get("byteStride").getAsInt() : componentWidth * bytesPerComponent;
         int start = bufferViewByteOffset + accessorByteOffset;
 
-        List<Float> values = new ArrayList<>(count * componentWidth);
+        float[] values = new float[count * componentWidth];
         for (int i = 0; i < count; i++) {
             int elementOffset = start + (i * byteStride);
             for (int component = 0; component < componentWidth; component++) {
                 int componentOffset = elementOffset + (component * bytesPerComponent);
-                if (componentOffset + bytesPerComponent > binChunk.length) {
-                    return List.of();
+                if (componentOffset + bytesPerComponent > binChunk.limit()) {
+                    return EMPTY_FLOATS;
                 }
-                ByteBuffer buffer = ByteBuffer.wrap(binChunk, componentOffset, bytesPerComponent).order(ByteOrder.LITTLE_ENDIAN);
                 float value = switch (componentType) {
-                    case COMPONENT_TYPE_FLOAT -> buffer.getFloat();
+                    case COMPONENT_TYPE_FLOAT -> binChunk.getFloat(componentOffset);
                     case COMPONENT_TYPE_BYTE -> {
-                        int raw = buffer.get();
+                        int raw = binChunk.get(componentOffset);
                         yield normalized ? Math.max(raw / 127.0F, -1.0F) : raw;
                     }
                     case COMPONENT_TYPE_UNSIGNED_BYTE -> {
-                        int raw = Byte.toUnsignedInt(buffer.get());
+                        int raw = Byte.toUnsignedInt(binChunk.get(componentOffset));
                         yield normalized ? (raw / 255.0F) : raw;
                     }
                     case COMPONENT_TYPE_SHORT -> {
-                        int raw = buffer.getShort();
+                        int raw = binChunk.getShort(componentOffset);
                         yield normalized ? Math.max(raw / 32767.0F, -1.0F) : raw;
                     }
                     case COMPONENT_TYPE_UNSIGNED_SHORT -> {
-                        int raw = Short.toUnsignedInt(buffer.getShort());
+                        int raw = Short.toUnsignedInt(binChunk.getShort(componentOffset));
                         yield normalized ? (raw / 65535.0F) : raw;
                     }
                     case COMPONENT_TYPE_INT -> {
-                        int raw = buffer.getInt();
+                        int raw = binChunk.getInt(componentOffset);
                         yield normalized ? Math.max((float) (raw / 2147483647.0), -1.0F) : raw;
                     }
                     case COMPONENT_TYPE_UNSIGNED_INT -> {
-                        long raw = Integer.toUnsignedLong(buffer.getInt());
+                        long raw = Integer.toUnsignedLong(binChunk.getInt(componentOffset));
                         yield normalized ? (float) (raw / 4294967295.0) : (float) raw;
                     }
                     default -> Float.NaN;
                 };
                 if (Float.isNaN(value)) {
-                    return List.of();
+                    return EMPTY_FLOATS;
                 }
-                values.add(value);
+                values[i * componentWidth + component] = value;
             }
         }
-        return List.copyOf(values);
+        return values;
     }
 
-    private List<Integer> readIndexAccessor(JsonObject root, int accessorIndex, byte[] binChunk) {
+    private int[] readIndexAccessor(JsonObject root, int accessorIndex, ByteBuffer binChunk) {
         return readIntAccessor(root, accessorIndex, binChunk);
     }
 
-    private List<float[]> readMatrixAccessor(JsonObject root, int accessorIndex, byte[] binChunk) {
-        List<Float> values = readFloatAccessor(root, accessorIndex, binChunk);
-        if (values.isEmpty()) {
+    private List<float[]> readMatrixAccessor(JsonObject root, int accessorIndex, ByteBuffer binChunk) {
+        float[] values = readFloatAccessor(root, accessorIndex, binChunk);
+        if (values.length == 0) {
             return List.of();
         }
 
         List<float[]> matrices = new ArrayList<>();
-        for (int i = 0; i + 15 < values.size(); i += 16) {
+        for (int i = 0; i + 15 < values.length; i += 16) {
             float[] matrix = new float[16];
-            for (int j = 0; j < 16; j++) {
-                matrix[j] = values.get(i + j);
-            }
+            System.arraycopy(values, i, matrix, 0, matrix.length);
             matrices.add(matrix);
         }
         return List.copyOf(matrices);
     }
 
-    private List<Integer> readIntAccessor(JsonObject root, int accessorIndex, byte[] binChunk) {
+    private int[] readIntAccessor(JsonObject root, int accessorIndex, ByteBuffer binChunk) {
         JsonArray accessors = root.has("accessors") ? root.getAsJsonArray("accessors") : null;
         JsonArray bufferViews = root.has("bufferViews") ? root.getAsJsonArray("bufferViews") : null;
         if (accessors == null || bufferViews == null || accessorIndex < 0 || accessorIndex >= accessors.size()) {
-            return List.of();
+            return EMPTY_INTS;
         }
 
         JsonObject accessor = accessors.get(accessorIndex).getAsJsonObject();
         if (!accessor.has("bufferView")) {
-            return List.of();
+            return EMPTY_INTS;
         }
 
         int componentType = accessor.has("componentType") ? accessor.get("componentType").getAsInt() : -1;
@@ -875,52 +868,50 @@ public final class GlbModelLoader {
             default -> 0;
         };
         if (bytesPerComponent == 0) {
-            return List.of();
+            return EMPTY_INTS;
         }
 
         int bufferViewIndex = accessor.get("bufferView").getAsInt();
         if (bufferViewIndex < 0 || bufferViewIndex >= bufferViews.size()) {
-            return List.of();
+            return EMPTY_INTS;
         }
 
         JsonObject bufferView = bufferViews.get(bufferViewIndex).getAsJsonObject();
         int count = accessor.get("count").getAsInt();
         int componentWidth = readAccessorComponentWidth(root, accessorIndex);
         if (componentWidth <= 0) {
-            return List.of();
+            return EMPTY_INTS;
         }
         int accessorByteOffset = accessor.has("byteOffset") ? accessor.get("byteOffset").getAsInt() : 0;
         int bufferViewByteOffset = bufferView.has("byteOffset") ? bufferView.get("byteOffset").getAsInt() : 0;
         int byteStride = bufferView.has("byteStride") ? bufferView.get("byteStride").getAsInt() : componentWidth * bytesPerComponent;
         int start = bufferViewByteOffset + accessorByteOffset;
 
-        List<Integer> values = new ArrayList<>(count * componentWidth);
+        int[] values = new int[count * componentWidth];
         for (int i = 0; i < count; i++) {
             int elementOffset = start + (i * byteStride);
             for (int component = 0; component < componentWidth; component++) {
                 int componentOffset = elementOffset + (component * bytesPerComponent);
-                if (componentOffset + bytesPerComponent > binChunk.length) {
-                    return List.of();
+                if (componentOffset + bytesPerComponent > binChunk.limit()) {
+                    return EMPTY_INTS;
                 }
-
-                ByteBuffer buffer = ByteBuffer.wrap(binChunk, componentOffset, bytesPerComponent).order(ByteOrder.LITTLE_ENDIAN);
                 int value = switch (componentType) {
-                    case COMPONENT_TYPE_BYTE -> buffer.get();
-                    case COMPONENT_TYPE_UNSIGNED_BYTE -> Byte.toUnsignedInt(buffer.get());
-                    case COMPONENT_TYPE_SHORT -> buffer.getShort();
-                    case COMPONENT_TYPE_UNSIGNED_SHORT -> Short.toUnsignedInt(buffer.getShort());
-                    case COMPONENT_TYPE_INT -> buffer.getInt();
-                    case COMPONENT_TYPE_UNSIGNED_INT -> buffer.getInt();
+                    case COMPONENT_TYPE_BYTE -> binChunk.get(componentOffset);
+                    case COMPONENT_TYPE_UNSIGNED_BYTE -> Byte.toUnsignedInt(binChunk.get(componentOffset));
+                    case COMPONENT_TYPE_SHORT -> binChunk.getShort(componentOffset);
+                    case COMPONENT_TYPE_UNSIGNED_SHORT -> Short.toUnsignedInt(binChunk.getShort(componentOffset));
+                    case COMPONENT_TYPE_INT -> binChunk.getInt(componentOffset);
+                    case COMPONENT_TYPE_UNSIGNED_INT -> binChunk.getInt(componentOffset);
                     default -> -1;
                 };
                 if (value < 0) {
-                    return List.of();
+                    return EMPTY_INTS;
                 }
-                values.add(value);
+                values[i * componentWidth + component] = value;
             }
         }
 
-        return List.copyOf(values);
+        return values;
     }
 
     private int readAccessorComponentWidth(JsonObject root, int accessorIndex) {
@@ -953,7 +944,7 @@ public final class GlbModelLoader {
         return Map.copyOf(copy);
     }
 
-    private OptionalDouble readAccessorMaxTime(JsonObject root, int accessorIndex, byte[] binChunk) {
+    private OptionalDouble readAccessorMaxTime(JsonObject root, int accessorIndex, ByteBuffer binChunk) {
         JsonArray accessors = root.has("accessors") ? root.getAsJsonArray("accessors") : null;
         if (accessors == null || accessorIndex < 0 || accessorIndex >= accessors.size()) {
             return OptionalDouble.empty();
@@ -996,13 +987,11 @@ public final class GlbModelLoader {
         double max = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < count; i++) {
             int elementOffset = start + (i * byteStride);
-            if (elementOffset + Float.BYTES > binChunk.length) {
+            if (elementOffset + Float.BYTES > binChunk.limit()) {
                 return OptionalDouble.empty();
             }
 
-            float value = ByteBuffer.wrap(binChunk, elementOffset, Float.BYTES)
-                    .order(ByteOrder.LITTLE_ENDIAN)
-                    .getFloat();
+            float value = binChunk.getFloat(elementOffset);
             if (value > max) {
                 max = value;
             }
@@ -1031,7 +1020,7 @@ public final class GlbModelLoader {
 
     private record GlbContents(
             String json,
-            byte[] binChunk
+            ByteBuffer binChunk
     ) {
     }
 }

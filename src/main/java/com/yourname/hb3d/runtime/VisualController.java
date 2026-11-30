@@ -392,9 +392,7 @@ public final class VisualController implements Hb3dVisualApi {
     }
 
     private void syncPreviousLocalPose(VisualInstance instance) {
-        instance.previousLocalNodePoseCache().clear();
-        instance.localNodePoseCache().snapshot()
-                .forEach((nodeName, transform) -> instance.previousLocalNodePoseCache().put(nodeName, transform));
+        instance.previousLocalNodePoseCache().copyFrom(instance.localNodePoseCache());
     }
 
     private void emitDueMarkers(VisualInstance instance, ModelDefinition definition, String clipName, float previousTime, float currentTime) {

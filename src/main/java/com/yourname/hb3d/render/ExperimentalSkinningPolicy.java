@@ -12,12 +12,12 @@ public final class ExperimentalSkinningPolicy {
     private static final float NEAR_RIGID_THRESHOLD = 0.98F;
 
     public boolean isEligiblePrimitive(MeshPrimitiveData primitive) {
-        return primitive.skinIndex() >= 0 && !primitive.joints().isEmpty() && !primitive.weights().isEmpty();
+        return primitive.skinIndex() >= 0 && primitive.joints().length != 0 && primitive.weights().length != 0;
     }
 
     public VertexChoice analyzeVertex(MeshPrimitiveData primitive, int vertexIndex) {
         int skinBase = vertexIndex * 4;
-        if (skinBase + 3 >= primitive.joints().size() || skinBase + 3 >= primitive.weights().size()) {
+        if (skinBase + 3 >= primitive.joints().length || skinBase + 3 >= primitive.weights().length) {
             return VertexChoice.fallback();
         }
 
@@ -30,8 +30,8 @@ public final class ExperimentalSkinningPolicy {
         int jointIndexMax = Integer.MIN_VALUE;
 
         for (int i = 0; i < 4; i++) {
-            int jointIndex = primitive.joints().get(skinBase + i);
-            float weight = primitive.weights().get(skinBase + i);
+            int jointIndex = primitive.joints()[skinBase + i];
+            float weight = primitive.weights()[skinBase + i];
             if (jointIndex >= 0) {
                 jointIndexMin = Math.min(jointIndexMin, jointIndex);
                 jointIndexMax = Math.max(jointIndexMax, jointIndex);

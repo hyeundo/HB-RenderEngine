@@ -122,20 +122,20 @@ public final class ExperimentalSkinningApplier {
             NodeTransform fallbackTransform,
             List<Matrix4f> skinMatrices
     ) {
-        if (primitive.skinIndex() < 0 || primitive.joints().isEmpty() || primitive.weights().isEmpty()) {
+        if (primitive.skinIndex() < 0 || primitive.joints().length == 0 || primitive.weights().length == 0) {
             return transformPosition(localX, localY, localZ, fallbackTransform);
         }
 
         int skinBase = vertexIndex * 4;
-        if (skinBase + 3 >= primitive.joints().size() || skinBase + 3 >= primitive.weights().size() || skinMatrices.isEmpty()) {
+        if (skinBase + 3 >= primitive.joints().length || skinBase + 3 >= primitive.weights().length || skinMatrices.isEmpty()) {
             return transformPosition(localX, localY, localZ, fallbackTransform);
         }
 
         Vector3f blended = new Vector3f();
         float totalWeight = 0.0F;
         for (int i = 0; i < 4; i++) {
-            int jointIndex = primitive.joints().get(skinBase + i);
-            float weight = primitive.weights().get(skinBase + i);
+            int jointIndex = primitive.joints()[skinBase + i];
+            float weight = primitive.weights()[skinBase + i];
             if (weight <= 0.000001F || jointIndex < 0 || jointIndex >= skinMatrices.size()) {
                 continue;
             }

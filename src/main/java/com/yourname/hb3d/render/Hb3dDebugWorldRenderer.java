@@ -55,14 +55,12 @@ public final class Hb3dDebugWorldRenderer {
             float renderScale = debugHarness.computeDebugScale(asset);
             Matrix4f modelView = createModelView(cameraPos, origin, renderScale);
             Matrix4f projection = new Matrix4f(context.projectionMatrix());
-            int packedLight = Hb3dLightSampler.sample(
-                    client.world, asset, origin.x, origin.y, origin.z, renderScale);
-
             matrices.push();
             matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
 
             boolean renderedOnGpu = gpuRenderer.render(
-                    asset, instance, modelView, projection, interpolationAlpha, packedLight);
+                    asset, instance, modelView, projection, interpolationAlpha,
+                    () -> Hb3dLightSampler.sample(client.world, asset, origin.x, origin.y, origin.z, renderScale));
             if (!renderedOnGpu) {
                 java.util.List<UploadedTexturedPrimitive> uploadedTexturedPrimitives =
                         modelRenderer.prepareAnimatedUploadedTexturedPrimitives(asset, instance, false, 0);

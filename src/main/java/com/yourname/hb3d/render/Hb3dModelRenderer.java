@@ -4,7 +4,6 @@ import com.yourname.hb3d.asset.NodeTransform;
 import com.yourname.hb3d.asset.RuntimeModelAsset;
 import com.yourname.hb3d.runtime.VisualInstance;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -168,17 +167,7 @@ public final class Hb3dModelRenderer {
     }
 
     private Map<String, NodeTransform> buildRenderPoseOverrides(RuntimeModelAsset asset, VisualInstance instance, float interpolationAlpha) {
-        float quantizedAlpha = quantizeInterpolationAlpha(interpolationAlpha);
-        Map<String, NodeTransform> current = instance.localNodePoseCache().snapshot();
-        if (quantizedAlpha >= 0.999999F) {
-            return new HashMap<>(current);
-        }
-        return poseCalculator.interpolateLocalPoses(
-                asset,
-                instance.previousLocalNodePoseCache().snapshot(),
-                current,
-                quantizedAlpha
-        );
+        return poseCalculator.renderLocalPoses(asset, instance, quantizeInterpolationAlpha(interpolationAlpha));
     }
 
     private float quantizeInterpolationAlpha(float interpolationAlpha) {
@@ -201,7 +190,7 @@ public final class Hb3dModelRenderer {
             boolean experimentalSkinning,
             int experimentalPrimitiveIndex
     ) {
-        Map<String, com.yourname.hb3d.asset.NodeTransform> poseOverrides = new HashMap<>(instance.localNodePoseCache().snapshot());
+        Map<String, NodeTransform> poseOverrides = instance.localNodePoseCache().snapshot();
         return staticMeshBuilder.buildPrimitiveWorldGeometry(
                 asset,
                 primitive,
@@ -274,8 +263,8 @@ public final class Hb3dModelRenderer {
 
     private boolean isRenderableTexturedPrimitive(com.yourname.hb3d.asset.MeshPrimitiveData primitive) {
         return primitive.mode() == 4
-                && !primitive.positions().isEmpty()
-                && !primitive.texCoords().isEmpty();
+                && primitive.positions().length != 0
+                && primitive.texCoords().length != 0;
     }
 
     private boolean usesEmbeddedBaseColorTexture(RuntimeModelAsset asset, com.yourname.hb3d.asset.MeshPrimitiveData primitive) {
@@ -313,28 +302,46 @@ public final class Hb3dModelRenderer {
 
     private StaticMeshBuilder.PrimitiveWorldGeometry mergePrimitiveWorldGeometries(List<StaticMeshBuilder.PrimitiveWorldGeometry> geometries) {
         if (geometries.isEmpty()) {
-            return new StaticMeshBuilder.PrimitiveWorldGeometry("merged", "merged", 4, List.of(), List.of(), List.of(), List.of());
+            return new StaticMeshBuilder.PrimitiveWorldGeometry("merged", "merged", 4, new float[0], new float[0], new float[0], new int[0]);
         }
         if (geometries.size() == 1) {
             return geometries.get(0);
         }
 
-        List<Float> positions = new ArrayList<>();
-        List<Float> normals = new ArrayList<>();
-        List<Float> texCoords = new ArrayList<>();
-        List<Integer> indices = new ArrayList<>();
+        int positionCount = 0;
+        int normalCount = 0;
+        int texCoordCount = 0;
+        int indexCount = 0;
+        for (StaticMeshBuilder.PrimitiveWorldGeometry geometry : geometries) {
+            positionCount += geometry.positions().length;
+            normalCount += geometry.normals().length;
+            texCoordCount += geometry.texCoords().length;
+            indexCount += geometry.indices().length == 0 ? geometry.vertexCount() : geometry.indices().length;
+        }
+
+        float[] positions = new float[positionCount];
+        float[] normals = new float[normalCount];
+        float[] texCoords = new float[texCoordCount];
+        int[] indices = new int[indexCount];
+        int positionOffset = 0;
+        int normalOffset = 0;
+        int texCoordOffset = 0;
+        int indexOffset = 0;
         int vertexOffset = 0;
         for (StaticMeshBuilder.PrimitiveWorldGeometry geometry : geometries) {
-            positions.addAll(geometry.positions());
-            normals.addAll(geometry.normals());
-            texCoords.addAll(geometry.texCoords());
-            if (!geometry.indices().isEmpty()) {
-                for (Integer index : geometry.indices()) {
-                    indices.add(index + vertexOffset);
+            System.arraycopy(geometry.positions(), 0, positions, positionOffset, geometry.positions().length);
+            System.arraycopy(geometry.normals(), 0, normals, normalOffset, geometry.normals().length);
+            System.arraycopy(geometry.texCoords(), 0, texCoords, texCoordOffset, geometry.texCoords().length);
+            positionOffset += geometry.positions().length;
+            normalOffset += geometry.normals().length;
+            texCoordOffset += geometry.texCoords().length;
+            if (geometry.indices().length != 0) {
+                for (int index : geometry.indices()) {
+                    indices[indexOffset++] = index + vertexOffset;
                 }
             } else {
                 for (int i = 0; i < geometry.vertexCount(); i++) {
-                    indices.add(vertexOffset + i);
+                    indices[indexOffset++] = vertexOffset + i;
                 }
             }
             vertexOffset += geometry.vertexCount();
@@ -343,10 +350,10 @@ public final class Hb3dModelRenderer {
                 "merged",
                 "merged",
                 4,
-                List.copyOf(positions),
-                List.copyOf(normals),
-                List.copyOf(texCoords),
-                List.copyOf(indices)
+                positions,
+                normals,
+                texCoords,
+                indices
         );
     }
 

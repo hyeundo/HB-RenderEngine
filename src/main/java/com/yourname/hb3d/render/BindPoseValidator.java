@@ -16,7 +16,7 @@ public final class BindPoseValidator {
 
     public BindPoseValidationReport validateFirstSkinnedPrimitive(RuntimeModelAsset asset) {
         MeshPrimitiveData primitive = asset.meshPrimitives().stream()
-                .filter(entry -> entry.skinIndex() >= 0 && !entry.joints().isEmpty() && !entry.weights().isEmpty())
+                .filter(entry -> entry.skinIndex() >= 0 && entry.joints().length != 0 && entry.weights().length != 0)
                 .findFirst()
                 .orElse(null);
         return validatePrimitive(asset, primitive);
@@ -24,7 +24,7 @@ public final class BindPoseValidator {
 
     public BindPoseValidationReport validateSelectedSkinnedPrimitive(RuntimeModelAsset asset, int selectedIndex) {
         List<MeshPrimitiveData> skinnedPrimitives = asset.meshPrimitives().stream()
-                .filter(entry -> entry.skinIndex() >= 0 && !entry.joints().isEmpty() && !entry.weights().isEmpty())
+                .filter(entry -> entry.skinIndex() >= 0 && entry.joints().length != 0 && entry.weights().length != 0)
                 .toList();
         if (skinnedPrimitives.isEmpty()) {
             return BindPoseValidationReport.empty();
@@ -76,7 +76,7 @@ public final class BindPoseValidator {
                 false,
                 0
         );
-        if (baselineGeometry.vertexCount() <= 0 || baselineGeometry.positions().size() < 3) {
+        if (baselineGeometry.vertexCount() <= 0 || baselineGeometry.positions().length < 3) {
             return BindPoseValidationReport.empty();
         }
 
@@ -91,21 +91,21 @@ public final class BindPoseValidator {
         for (int vertexIndex = 0; vertexIndex < limit; vertexIndex++) {
             int baseIndex = vertexIndex * 3;
             int weightBase = vertexIndex * 4;
-            if (baseIndex + 2 >= primitive.positions().size() || weightBase + 3 >= primitive.weights().size() || weightBase + 3 >= primitive.joints().size()) {
+            if (baseIndex + 2 >= primitive.positions().length || weightBase + 3 >= primitive.weights().length || weightBase + 3 >= primitive.joints().length) {
                 break;
             }
 
-            float localX = primitive.positions().get(baseIndex);
-            float localY = primitive.positions().get(baseIndex + 1);
-            float localZ = primitive.positions().get(baseIndex + 2);
+            float localX = primitive.positions()[baseIndex];
+            float localY = primitive.positions()[baseIndex + 1];
+            float localZ = primitive.positions()[baseIndex + 2];
             int baselineBaseIndex = vertexIndex * 3;
-            if (baselineBaseIndex + 2 >= baselineGeometry.positions().size()) {
+            if (baselineBaseIndex + 2 >= baselineGeometry.positions().length) {
                 break;
             }
             Vector3f staticExpected = new Vector3f(
-                    baselineGeometry.positions().get(baselineBaseIndex),
-                    baselineGeometry.positions().get(baselineBaseIndex + 1),
-                    baselineGeometry.positions().get(baselineBaseIndex + 2)
+                    baselineGeometry.positions()[baselineBaseIndex],
+                    baselineGeometry.positions()[baselineBaseIndex + 1],
+                    baselineGeometry.positions()[baselineBaseIndex + 2]
             );
             Vector3f meshSpaceSkinned = applySkinning(localX, localY, localZ, primitive, vertexIndex, meshSpaceSkinMatrices);
             float meshDx = meshSpaceSkinned.x - staticExpected.x;
@@ -184,8 +184,8 @@ public final class BindPoseValidator {
         Vector3f blended = new Vector3f();
         float totalWeight = 0.0F;
         for (int i = 0; i < 4; i++) {
-            int jointIndex = primitive.joints().get(weightBase + i);
-            float weight = primitive.weights().get(weightBase + i);
+            int jointIndex = primitive.joints()[weightBase + i];
+            float weight = primitive.weights()[weightBase + i];
             if (weight <= 0.000001F || jointIndex < 0 || jointIndex >= skinMatrices.size()) {
                 continue;
             }

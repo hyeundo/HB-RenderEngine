@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.util.Identifier;
 
 public final class RuntimeModelAsset {
@@ -12,6 +13,7 @@ public final class RuntimeModelAsset {
     private final List<String> clipNames;
     private final Map<String, Float> clipDurationsSeconds;
     private final List<String> nodeNames;
+    private final Set<String> nodeNameSet;
     private final Map<String, NodeTransform> nodeTransforms;
     private final Map<String, NodeHierarchy> nodeHierarchies;
     private final Map<Integer, SkinDefinition> skins;
@@ -49,6 +51,7 @@ public final class RuntimeModelAsset {
         this.clipNames = List.copyOf(clipNames);
         this.clipDurationsSeconds = Map.copyOf(clipDurationsSeconds);
         this.nodeNames = List.copyOf(nodeNames);
+        this.nodeNameSet = Set.copyOf(this.nodeNames);
         this.nodeTransforms = Map.copyOf(nodeTransforms);
         this.nodeHierarchies = Map.copyOf(nodeHierarchies);
         this.skins = Map.copyOf(skins);
@@ -84,7 +87,7 @@ public final class RuntimeModelAsset {
     }
 
     public boolean hasNode(String nodeName) {
-        return nodeNames.contains(nodeName);
+        return nodeName != null && nodeNameSet.contains(nodeName);
     }
 
     public Optional<NodeTransform> nodeTransform(String nodeName) {

@@ -28,6 +28,7 @@ final class GpuSkinningShader implements AutoCloseable {
     private int skinnedLocation;
     private int boneCountLocation;
     private int normalMappedLocation;
+    private List<Matrix4f> uploadedBoneMatrices;
 
     boolean ensureInitialized() {
         if (program != 0) {
@@ -83,6 +84,7 @@ final class GpuSkinningShader implements AutoCloseable {
     }
 
     void bind(Matrix4f modelView, Matrix4f projection, float centerX, float minY, float centerZ) {
+        uploadedBoneMatrices = null;
         GL20.glUseProgram(program);
         uploadMatrix(modelViewLocation, modelView);
         uploadMatrix(projectionLocation, projection);
@@ -98,15 +100,19 @@ final class GpuSkinningShader implements AutoCloseable {
             return;
         }
 
-        matrixBuffer.clear();
-        for (Matrix4f matrix : boneMatrices) {
-            matrix.get(matrixBuffer);
-            matrixBuffer.position(matrixBuffer.position() + 16);
+        // Primitives in this pass share the same list when they use the same skin and pose.
+        if (boneMatrices != uploadedBoneMatrices) {
+            matrixBuffer.clear();
+            for (Matrix4f matrix : boneMatrices) {
+                matrix.get(matrixBuffer);
+                matrixBuffer.position(matrixBuffer.position() + 16);
+            }
+            matrixBuffer.flip();
+            GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, boneUbo);
+            GL15.glBufferSubData(GL31.GL_UNIFORM_BUFFER, 0, matrixBuffer);
+            GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
+            uploadedBoneMatrices = boneMatrices;
         }
-        matrixBuffer.flip();
-        GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, boneUbo);
-        GL15.glBufferSubData(GL31.GL_UNIFORM_BUFFER, 0, matrixBuffer);
-        GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
         GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, BONE_BINDING, boneUbo);
     }
 
@@ -116,6 +122,7 @@ final class GpuSkinningShader implements AutoCloseable {
 
     void unbind() {
         GL20.glUseProgram(0);
+        uploadedBoneMatrices = null;
     }
 
     private int uniform(String name) {
@@ -156,6 +163,7 @@ final class GpuSkinningShader implements AutoCloseable {
 
     @Override
     public void close() {
+        uploadedBoneMatrices = null;
         if (boneUbo != 0) {
             GL15.glDeleteBuffers(boneUbo);
             boneUbo = 0;

@@ -1,5 +1,6 @@
 package com.yourname.hb3d.render;
 
+import com.yourname.hb3d.animation.KeyframeCursor;
 import com.yourname.hb3d.asset.AnimationSamplerData;
 import com.yourname.hb3d.asset.NodeTransform;
 import com.yourname.hb3d.asset.RuntimeModelAsset;
@@ -29,23 +30,47 @@ public final class SkeletonPoseCalculator {
                 ? clipTime % clipDuration
                 : clipTime;
 
-        Map<String, NodeTransform> overrides = new HashMap<>();
-        for (AnimationSamplerData sampler : asset.clipSamplers(activeClip)) {
-            NodeTransform current = overrides.getOrDefault(
-                    sampler.targetNode(),
-                    asset.nodeTransform(sampler.targetNode()).orElse(NodeTransform.identity(sampler.targetNode()))
-            );
-            NodeTransform animated = applySampler(current, sampler, sampleTime);
-            overrides.put(sampler.targetNode(), animated);
+        List<AnimationSamplerData> samplers = asset.clipSamplers(activeClip);
+        KeyframeCursor cursor = instance.animationPlayer().keyframeCursor();
+        cursor.prepare(samplers);
+        float[] sampled = new float[4];
+        for (int samplerIndex = 0; samplerIndex < samplers.size(); samplerIndex++) {
+            AnimationSamplerData sampler = samplers.get(samplerIndex);
+            String nodeName = sampler.targetNode();
+            NodeTransform current = instance.localNodePoseCache().get(nodeName)
+                    .or(() -> asset.nodeTransform(nodeName))
+                    .orElseGet(() -> NodeTransform.identity(nodeName));
+            NodeTransform animated = applySampler(current, sampler, sampleTime, cursor, samplerIndex, sampled);
+            instance.localNodePoseCache().put(nodeName, animated);
         }
 
-        overrides.forEach((nodeName, transform) -> instance.localNodePoseCache().put(nodeName, transform));
-
+        Map<String, NodeTransform> localPoses = instance.localNodePoseCache().snapshot();
         Map<String, NodeTransform> worldPoses = new HashMap<>();
-        for (String nodeName : asset.nodeNames()) {
-            resolveWorldPose(nodeName, instance, asset, worldPoses);
+        instance.worldNodePoseCache().resolveLazily(asset.nodeNames(), nodeName -> {
+            if (!asset.hasNode(nodeName)) {
+                return null;
+            }
+            return WorldTransformResolver.resolveWorldTransform(asset, nodeName, name -> {
+                NodeTransform local = localPoses.get(name);
+                return local != null ? local : asset.nodeTransform(name).orElseGet(() -> NodeTransform.identity(name));
+            }, worldPoses);
+        });
+    }
+
+    Map<String, NodeTransform> renderLocalPoses(RuntimeModelAsset asset, VisualInstance instance, float alpha) {
+        float clamped = Math.max(0.0F, Math.min(1.0F, alpha));
+        Map<String, NodeTransform> current = instance.localNodePoseCache().snapshot();
+        if (clamped >= 0.999999F) {
+            return current;
         }
-        worldPoses.forEach((nodeName, transform) -> instance.worldNodePoseCache().put(nodeName, transform));
+        Map<String, NodeTransform> previous = instance.previousLocalNodePoseCache().snapshot();
+        if (previous.isEmpty()) {
+            return current;
+        }
+        if (clamped <= 0.000001F) {
+            return previous;
+        }
+        return interpolateLocalPoses(asset, previous, current, clamped);
     }
 
     public Map<String, NodeTransform> interpolateLocalPoses(
@@ -77,32 +102,43 @@ public final class SkeletonPoseCalculator {
         return interpolated;
     }
 
-    private NodeTransform applySampler(NodeTransform current, AnimationSamplerData sampler, float sampleTime) {
-        if (sampler.keyTimes().isEmpty() || sampler.values().isEmpty() || sampler.componentWidth() <= 0) {
+    private NodeTransform applySampler(
+            NodeTransform current, AnimationSamplerData sampler, float sampleTime,
+            KeyframeCursor cursor, int samplerIndex, float[] sampled
+    ) {
+        if (sampler.keyTimes().length == 0 || sampler.values().length == 0 || sampler.componentWidth() <= 0) {
             return current;
         }
 
-        float[] sampled = sampleValues(sampler, sampleTime);
+        int width = sampleValues(sampler, sampleTime, cursor, samplerIndex, sampled);
         return switch (sampler.targetPath()) {
             case "translation" -> new NodeTransform(
                     current.name(),
-                    component(sampled, 0, current.tx()),
-                    component(sampled, 1, current.ty()),
-                    component(sampled, 2, current.tz()),
+                    component(sampled, width, 0, current.tx()),
+                    component(sampled, width, 1, current.ty()),
+                    component(sampled, width, 2, current.tz()),
                     current.rx(), current.ry(), current.rz(), current.rw(),
                     current.sx(), current.sy(), current.sz()
             );
             case "rotation" -> {
-                float[] normalized = normalizeQuaternion(
-                        component(sampled, 0, current.rx()),
-                        component(sampled, 1, current.ry()),
-                        component(sampled, 2, current.rz()),
-                        component(sampled, 3, current.rw())
-                );
+                float x = component(sampled, width, 0, current.rx());
+                float y = component(sampled, width, 1, current.ry());
+                float z = component(sampled, width, 2, current.rz());
+                float w = component(sampled, width, 3, current.rw());
+                float length = (float) Math.sqrt((x * x) + (y * y) + (z * z) + (w * w));
+                if (length < 0.000001F) {
+                    x = y = z = 0.0F;
+                    w = 1.0F;
+                } else {
+                    x /= length;
+                    y /= length;
+                    z /= length;
+                    w /= length;
+                }
                 yield new NodeTransform(
                         current.name(),
                         current.tx(), current.ty(), current.tz(),
-                        normalized[0], normalized[1], normalized[2], normalized[3],
+                        x, y, z, w,
                         current.sx(), current.sy(), current.sz()
                 );
             }
@@ -110,104 +146,80 @@ public final class SkeletonPoseCalculator {
                     current.name(),
                     current.tx(), current.ty(), current.tz(),
                     current.rx(), current.ry(), current.rz(), current.rw(),
-                    component(sampled, 0, current.sx()),
-                    component(sampled, 1, current.sy()),
-                    component(sampled, 2, current.sz())
+                    component(sampled, width, 0, current.sx()),
+                    component(sampled, width, 1, current.sy()),
+                    component(sampled, width, 2, current.sz())
             );
             default -> current;
         };
     }
 
-    private float[] sampleValues(AnimationSamplerData sampler, float sampleTime) {
-        List<Float> keyTimes = sampler.keyTimes();
+    private int sampleValues(
+            AnimationSamplerData sampler, float sampleTime, KeyframeCursor cursor, int samplerIndex, float[] sampled
+    ) {
+        float[] keyTimes = sampler.keyTimes();
         int componentWidth = sampler.componentWidth();
-        int lastIndex = keyTimes.size() - 1;
-
-        if (lastIndex <= 0) {
-            return readFrameValues(sampler.values(), 0, componentWidth);
-        }
-
-        if (sampleTime <= keyTimes.get(0)) {
-            return readFrameValues(sampler.values(), 0, componentWidth);
-        }
-        if (sampleTime >= keyTimes.get(lastIndex)) {
-            return readFrameValues(sampler.values(), lastIndex, componentWidth);
-        }
-
-        for (int i = 0; i < lastIndex; i++) {
-            float startTime = keyTimes.get(i);
-            float endTime = keyTimes.get(i + 1);
-            if (sampleTime < startTime || sampleTime > endTime) {
-                continue;
+        int lastIndex = keyTimes.length - 1;
+        int startFrame = 0;
+        int endFrame = 0;
+        float alpha = 0.0F;
+        if (lastIndex > 0 && !(sampleTime <= keyTimes[0])) {
+            if (sampleTime >= keyTimes[lastIndex]) {
+                startFrame = endFrame = lastIndex;
+            } else {
+                startFrame = endFrame = cursor.resolveInterval(samplerIndex, sampleTime);
+                float startTime = keyTimes[startFrame];
+                float endTime = keyTimes[startFrame + 1];
+                if (!"STEP".equalsIgnoreCase(sampler.interpolation()) && !(endTime <= startTime)) {
+                    endFrame++;
+                    alpha = (sampleTime - startTime) / (endTime - startTime);
+                }
             }
-
-            float[] startValues = readFrameValues(sampler.values(), i, componentWidth);
-            if ("STEP".equalsIgnoreCase(sampler.interpolation()) || endTime <= startTime) {
-                return startValues;
-            }
-
-            float[] endValues = readFrameValues(sampler.values(), i + 1, componentWidth);
-            float alpha = (sampleTime - startTime) / (endTime - startTime);
-            if ("rotation".equals(sampler.targetPath()) && componentWidth >= 4) {
-                return slerpQuaternion(startValues, endValues, alpha);
-            }
-            return lerp(startValues, endValues, alpha);
         }
 
-        return readFrameValues(sampler.values(), lastIndex, componentWidth);
+        int width = Math.min(componentWidth, sampled.length);
+        int startOffset = startFrame * componentWidth;
+        int endOffset = endFrame * componentWidth;
+        float[] values = sampler.values();
+        if (startFrame == endFrame) {
+            for (int i = 0; i < width; i++) {
+                sampled[i] = frameComponent(values, startOffset + i);
+            }
+        } else if ("rotation".equals(sampler.targetPath()) && width == 4) {
+            Quaternionf result = readQuaternion(values, startOffset)
+                    .slerp(readQuaternion(values, endOffset), alpha).normalize();
+            sampled[0] = result.x;
+            sampled[1] = result.y;
+            sampled[2] = result.z;
+            sampled[3] = result.w;
+        } else {
+            for (int i = 0; i < width; i++) {
+                sampled[i] = lerp(frameComponent(values, startOffset + i), frameComponent(values, endOffset + i), alpha);
+            }
+        }
+        return width;
     }
 
-    private float[] readFrameValues(List<Float> values, int frameIndex, int componentWidth) {
-        float[] frame = new float[componentWidth];
-        int baseIndex = frameIndex * componentWidth;
-        for (int i = 0; i < componentWidth; i++) {
-            int valueIndex = baseIndex + i;
-            frame[i] = valueIndex < values.size() ? values.get(valueIndex) : 0.0F;
-        }
-        return frame;
+    private float frameComponent(float[] values, int index) {
+        return index < values.length ? values[index] : 0.0F;
     }
 
-    private float[] lerp(float[] startValues, float[] endValues, float alpha) {
-        int length = Math.min(startValues.length, endValues.length);
-        float[] result = new float[length];
-        for (int i = 0; i < length; i++) {
-            result[i] = startValues[i] + ((endValues[i] - startValues[i]) * alpha);
-        }
-        return result;
-    }
-
-    private float[] slerpQuaternion(float[] startValues, float[] endValues, float alpha) {
-        Quaternionf start = new Quaternionf(
-                component(startValues, 0, 0.0F),
-                component(startValues, 1, 0.0F),
-                component(startValues, 2, 0.0F),
-                component(startValues, 3, 1.0F)
+    private Quaternionf readQuaternion(float[] values, int offset) {
+        return new Quaternionf(
+                frameComponent(values, offset), frameComponent(values, offset + 1),
+                frameComponent(values, offset + 2), frameComponent(values, offset + 3)
         ).normalize();
-        Quaternionf end = new Quaternionf(
-                component(endValues, 0, 0.0F),
-                component(endValues, 1, 0.0F),
-                component(endValues, 2, 0.0F),
-                component(endValues, 3, 1.0F)
-        ).normalize();
-        Quaternionf result = new Quaternionf(start).slerp(end, alpha).normalize();
-        return new float[] {result.x, result.y, result.z, result.w};
     }
 
     private NodeTransform interpolate(NodeTransform start, NodeTransform end, float alpha) {
-        float[] rotation = slerpQuaternion(
-                new float[] {start.rx(), start.ry(), start.rz(), start.rw()},
-                new float[] {end.rx(), end.ry(), end.rz(), end.rw()},
-                alpha
-        );
+        Quaternionf rotation = new Quaternionf(start.rx(), start.ry(), start.rz(), start.rw()).normalize()
+                .slerp(new Quaternionf(end.rx(), end.ry(), end.rz(), end.rw()).normalize(), alpha).normalize();
         return new NodeTransform(
                 end.name(),
                 lerp(start.tx(), end.tx(), alpha),
                 lerp(start.ty(), end.ty(), alpha),
                 lerp(start.tz(), end.tz(), alpha),
-                rotation[0],
-                rotation[1],
-                rotation[2],
-                rotation[3],
+                rotation.x, rotation.y, rotation.z, rotation.w,
                 lerp(start.sx(), end.sx(), alpha),
                 lerp(start.sy(), end.sy(), alpha),
                 lerp(start.sz(), end.sz(), alpha)
@@ -218,31 +230,8 @@ public final class SkeletonPoseCalculator {
         return start + ((end - start) * alpha);
     }
 
-    private float component(float[] values, int index, float fallback) {
-        return index < values.length ? values[index] : fallback;
+    private float component(float[] values, int width, int index, float fallback) {
+        return index < width ? values[index] : fallback;
     }
 
-    private float[] normalizeQuaternion(float x, float y, float z, float w) {
-        float length = (float) Math.sqrt((x * x) + (y * y) + (z * z) + (w * w));
-        if (length < 0.000001F) {
-            return new float[] {0.0F, 0.0F, 0.0F, 1.0F};
-        }
-        return new float[] {x / length, y / length, z / length, w / length};
-    }
-
-    private NodeTransform resolveWorldPose(
-            String nodeName,
-            VisualInstance instance,
-            RuntimeModelAsset asset,
-            Map<String, NodeTransform> worldPoses
-    ) {
-        return WorldTransformResolver.resolveWorldTransform(
-                asset,
-                nodeName,
-                name -> instance.localNodePoseCache().get(name)
-                        .or(() -> asset.nodeTransform(name))
-                        .orElse(NodeTransform.identity(name)),
-                worldPoses
-        );
-    }
 }

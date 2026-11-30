@@ -31,8 +31,8 @@ public final class TexturedPrimitiveUploader {
                 VertexFormats.POSITION_COLOR_TEXTURE_OVERLAY_LIGHT_NORMAL,
                 consumer -> emitGeometry(consumer, geometry, detailNormalImage)
         );
-        int triangleCount = !geometry.indices().isEmpty()
-                ? geometry.indices().size() / 3
+        int triangleCount = geometry.indices().length != 0
+                ? geometry.indices().length / 3
                 : geometry.vertexCount() / 3;
         return new UploadedTexturedPrimitive(
                 primitiveName,
@@ -44,11 +44,11 @@ public final class TexturedPrimitiveUploader {
     }
 
     private void emitGeometry(net.minecraft.client.render.VertexConsumer consumer, StaticMeshBuilder.PrimitiveWorldGeometry geometry, NativeImage detailNormalImage) {
-        if (!geometry.indices().isEmpty()) {
-            for (int i = 0; i + 2 < geometry.indices().size(); i += 3) {
-                emitVertex(consumer, geometry, geometry.indices().get(i), detailNormalImage);
-                emitVertex(consumer, geometry, geometry.indices().get(i + 1), detailNormalImage);
-                emitVertex(consumer, geometry, geometry.indices().get(i + 2), detailNormalImage);
+        if (geometry.indices().length != 0) {
+            for (int i = 0; i + 2 < geometry.indices().length; i += 3) {
+                emitVertex(consumer, geometry, geometry.indices()[i], detailNormalImage);
+                emitVertex(consumer, geometry, geometry.indices()[i + 1], detailNormalImage);
+                emitVertex(consumer, geometry, geometry.indices()[i + 2], detailNormalImage);
             }
             return;
         }
@@ -64,17 +64,17 @@ public final class TexturedPrimitiveUploader {
         int posBase = vertexIndex * 3;
         int texBase = vertexIndex * 2;
         int normalBase = vertexIndex * 3;
-        if (posBase + 2 >= geometry.positions().size()) {
+        if (posBase + 2 >= geometry.positions().length) {
             return;
         }
-        float x = geometry.positions().get(posBase);
-        float y = geometry.positions().get(posBase + 1);
-        float z = geometry.positions().get(posBase + 2);
-        float u = texBase + 1 < geometry.texCoords().size() ? geometry.texCoords().get(texBase) : 0.0F;
-        float v = texBase + 1 < geometry.texCoords().size() ? geometry.texCoords().get(texBase + 1) : 0.0F;
-        float nx = normalBase + 2 < geometry.normals().size() ? geometry.normals().get(normalBase) : 0.0F;
-        float ny = normalBase + 2 < geometry.normals().size() ? geometry.normals().get(normalBase + 1) : 1.0F;
-        float nz = normalBase + 2 < geometry.normals().size() ? geometry.normals().get(normalBase + 2) : 0.0F;
+        float x = geometry.positions()[posBase];
+        float y = geometry.positions()[posBase + 1];
+        float z = geometry.positions()[posBase + 2];
+        float u = texBase + 1 < geometry.texCoords().length ? geometry.texCoords()[texBase] : 0.0F;
+        float v = texBase + 1 < geometry.texCoords().length ? geometry.texCoords()[texBase + 1] : 0.0F;
+        float nx = normalBase + 2 < geometry.normals().length ? geometry.normals()[normalBase] : 0.0F;
+        float ny = normalBase + 2 < geometry.normals().length ? geometry.normals()[normalBase + 1] : 1.0F;
+        float nz = normalBase + 2 < geometry.normals().length ? geometry.normals()[normalBase + 2] : 0.0F;
         consumer.vertex(x, y, z)
                 .color(1.0F, 1.0F, 1.0F, 1.0F)
                 .texture(u, v)

@@ -46,27 +46,21 @@ public final class ExperimentalSkinningContext {
     }
 
     public List<Matrix4f> resolveSkinMatrices(MeshPrimitiveData primitive, boolean stripExplicitRoot) {
-        String cacheKey = primitive.name() + "|" + primitive.nodeName() + "|" + primitive.skinIndex() + "|" + stripExplicitRoot;
-        if (skinMatricesCache.containsKey(cacheKey)) {
-            return skinMatricesCache.get(cacheKey);
-        }
-
-        List<Matrix4f> matrices = solver.solveSkinMatrices(
-                asset,
-                primitive,
-                poseOverrides,
-                worldMatrices,
-                stripExplicitRoot
-        );
-        skinMatricesCache.put(cacheKey, matrices);
-        return matrices;
+        return resolveSkinMatrices(primitive, stripExplicitRoot
+                ? ExperimentalSkinningSolver.SkinMatrixVariant.ROOTLESS_WORLD_MESH_COMP
+                : ExperimentalSkinningSolver.SkinMatrixVariant.WORLD_MESH_COMP);
     }
 
     public List<Matrix4f> resolveSkinMatrices(
             MeshPrimitiveData primitive,
             ExperimentalSkinningSolver.SkinMatrixVariant variant
     ) {
-        String cacheKey = primitive.name() + "|" + primitive.nodeName() + "|" + primitive.skinIndex() + "|" + variant.name();
+        // The cache belongs to one asset and pose evaluation. Only mesh-dependent
+        // variants need to distinguish between nodes that reference the same skin.
+        String cacheKey = variant.name() + "|" + primitive.skinIndex();
+        if (variant.usesMeshWorld()) {
+            cacheKey += "|" + primitive.nodeName();
+        }
         if (skinMatricesCache.containsKey(cacheKey)) {
             return skinMatricesCache.get(cacheKey);
         }

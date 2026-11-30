@@ -5,13 +5,15 @@ import com.yourname.hb3d.api.Hb3dAnimationListener;
 import com.yourname.hb3d.asset.RuntimeModelAsset;
 import com.yourname.hb3d.runtime.VisualController;
 import java.util.List;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
 
 public final class Hb3dDebugHarness implements Hb3dAnimationListener {
     private static final float TARGET_DEBUG_HEIGHT_BLOCKS = 4.5F;
 
-    private boolean enabled;
+    private final boolean enabled = FabricLoader.getInstance().isDevelopmentEnvironment()
+            && System.getProperty("hb3d.debugPreviewResources") != null;
     private int debugEntityId = Integer.MIN_VALUE;
     private boolean modelBound;
     private int selectedClipIndex = -1;
@@ -35,6 +37,7 @@ public final class Hb3dDebugHarness implements Hb3dAnimationListener {
                 visualController.bindModel(debugEntityId, definition.modelId());
                 modelBound = true;
             }, () -> sendMessage(client, "HB_Renderengine no model definitions loaded"));
+            if (!modelBound) return;
         }
 
         if (selectedClipIndex < 0) {

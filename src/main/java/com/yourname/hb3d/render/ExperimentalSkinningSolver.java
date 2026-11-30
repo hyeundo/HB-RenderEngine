@@ -23,7 +23,14 @@ public final class ExperimentalSkinningSolver {
         WORLD_SPACE,
         WORLD_MESH_COMP,
         WORLD_MESH_COMP_ALIGNED,
-        ROOTLESS_WORLD_MESH_COMP
+        ROOTLESS_WORLD_MESH_COMP;
+
+        boolean usesMeshWorld() {
+            return switch (this) {
+                case MESH_SPACE, WORLD_MESH_COMP, WORLD_MESH_COMP_ALIGNED -> true;
+                case WORLD_SPACE, ROOTLESS_WORLD_MESH_COMP -> false;
+            };
+        }
     }
 
     private record JointSkinContext(
@@ -57,12 +64,15 @@ public final class ExperimentalSkinningSolver {
             return List.of();
         }
 
-        JointSkinContext context = resolveJointSkinContext(asset, primitive, poseOverrides, worldMatrices);
         Matrix4f explicitRootInverse = variant == SkinMatrixVariant.ROOTLESS_WORLD_MESH_COMP
                 ? resolveExplicitRootInverse(asset, poseOverrides, worldMatrices)
                 : null;
-        Matrix4f meshWorld = context.meshWorld();
-        Matrix4f inverseMeshWorld = new Matrix4f(meshWorld).invert();
+        Matrix4f meshWorld = variant.usesMeshWorld()
+                ? resolveWorldMatrix(asset, primitive.nodeName(), poseOverrides, worldMatrices)
+                : null;
+        Matrix4f inverseMeshWorld = variant == SkinMatrixVariant.MESH_SPACE
+                ? new Matrix4f(meshWorld).invert()
+                : null;
 
         List<Matrix4f> matrices = new ArrayList<>();
         for (int i = 0; i < skinDefinition.jointNodeNames().size(); i++) {
@@ -94,7 +104,7 @@ public final class ExperimentalSkinningSolver {
         }
 
         int skinBase = vertexIndex * 4;
-        if (skinBase + 3 >= primitive.joints().size() || skinBase + 3 >= primitive.weights().size()) {
+        if (skinBase + 3 >= primitive.joints().length || skinBase + 3 >= primitive.weights().length) {
             return new float[] {localX, localY, localZ};
         }
 
@@ -102,8 +112,8 @@ public final class ExperimentalSkinningSolver {
         float sumWeight = 0.0F;
         org.joml.Vector3f blended = new org.joml.Vector3f();
         for (int i = 0; i < 4; i++) {
-            int jointIndex = primitive.joints().get(skinBase + i);
-            float weight = primitive.weights().get(skinBase + i);
+            int jointIndex = primitive.joints()[skinBase + i];
+            float weight = primitive.weights()[skinBase + i];
             if (weight <= 0.000001F || jointIndex < 0 || jointIndex >= skinDefinition.jointNodeNames().size()) {
                 continue;
             }
@@ -143,7 +153,7 @@ public final class ExperimentalSkinningSolver {
         }
 
         int skinBase = vertexIndex * 4;
-        if (skinBase + 3 >= primitive.joints().size() || skinBase + 3 >= primitive.weights().size()) {
+        if (skinBase + 3 >= primitive.joints().length || skinBase + 3 >= primitive.weights().length) {
             return new float[] {localX, localY, localZ};
         }
 
@@ -152,8 +162,8 @@ public final class ExperimentalSkinningSolver {
         float dominantWeight = 0.0F;
         float secondWeight = 0.0F;
         for (int i = 0; i < 4; i++) {
-            int jointIndex = primitive.joints().get(skinBase + i);
-            float weight = primitive.weights().get(skinBase + i);
+            int jointIndex = primitive.joints()[skinBase + i];
+            float weight = primitive.weights()[skinBase + i];
             if (weight <= 0.000001F || jointIndex < 0 || jointIndex >= skinDefinition.jointNodeNames().size()) {
                 continue;
             }
@@ -223,7 +233,7 @@ public final class ExperimentalSkinningSolver {
         }
 
         int skinBase = vertexIndex * 4;
-        if (skinBase + 3 >= primitive.joints().size() || skinBase + 3 >= primitive.weights().size()) {
+        if (skinBase + 3 >= primitive.joints().length || skinBase + 3 >= primitive.weights().length) {
             return new float[] {localX, localY, localZ};
         }
 
@@ -232,8 +242,8 @@ public final class ExperimentalSkinningSolver {
         float dominantWeight = 0.0F;
         float secondWeight = 0.0F;
         for (int i = 0; i < 4; i++) {
-            int jointIndex = primitive.joints().get(skinBase + i);
-            float weight = primitive.weights().get(skinBase + i);
+            int jointIndex = primitive.joints()[skinBase + i];
+            float weight = primitive.weights()[skinBase + i];
             if (weight <= 0.000001F || jointIndex < 0 || jointIndex >= skinDefinition.jointNodeNames().size()) {
                 continue;
             }
